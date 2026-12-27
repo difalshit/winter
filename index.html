@@ -173,17 +173,21 @@
 
                     <div class="qr-wrapper" id="qrBox"></div>
                     <div class="qr-hint">امسح الباركود للدفع عبر شام كاش</div>
-
                     <div class="wallet-code" id="walletAddr">a58e921529b4601a0fa000b97957536d</div>
                     <button type="button" class="btn-copy" onclick="copyWallet()">نسخ كود المحفظة يدوياً 📋</button>
 
-                    <div class="form-group" style="text-align:right; margin-bottom:0;">
+                    <div class="form-group" style="text-align:right; margin-bottom:12px;">
                         <label>رقم عملية التحويل (Transaction ID):</label>
-                        <input type="text" id="txId" required placeholder="أدخل رقم العملية لإتمام التسجيل">
+                        <input type="text" id="txId" maxlength="12" required placeholder="أدخل رقم العملية الظاهر في الإشعار">
+                    </div>
+
+                    <div class="form-group" style="text-align:right; margin-bottom:0;">
+                        <label>صورة إشعار التحويل (لقطة شاشة):</label>
+                        <input type="file" id="receiptImg" accept="image/*" required style="padding: 8px; background: #263340;">
                     </div>
                 </div>
 
-                <button type="submit" class="btn-submit">تأكيد الدفع وإرسال الطلب ✅</button>
+                <button type="button" class="btn-submit" onclick="validateAndSubmit()">تأكيد الدفع وإرسال الطلب ✅</button>
             </form>
         </div>
 
@@ -205,11 +209,11 @@
             <div class="timer" id="countdownTimer">24:00:00</div>
         </div>
     </div>
+
     <script>
         let wives = 1, kids = 0;
         const MAX_DAILY = 20;
 
-        // بناء رابط صورة الباركود الحقيقي بشكل سليم ومضمون
         const wallet = "a58e921529b4601a0fa000b97957536d";
         const qrUrl = ["https", "://", "api.", "qrserver", ".com", "/v1/", "create-qr-code/", "?size=180x180&color=1e3a5f&data=", wallet].join("");
         document.getElementById("qrBox").innerHTML = `<img src="${qrUrl}" alt="باركود شام كاش">`;
@@ -239,14 +243,14 @@
 
         function checkLimit() {
             let data = JSON.parse(localStorage.getItem('warmth_data') || '{"count":0,"reset":0}');
-            const now = Date.now();
-            if (data.reset && now > data.reset) {
+            if (data.reset && Date.now() >= data.reset) {
                 data = { count: 0, reset: 0 };
                 localStorage.setItem('warmth_data', JSON.stringify(data));
             }
             const rem = Math.max(0, MAX_DAILY - data.count);
-            document.getElementById('remCount').innerText = rem;
-
+            if (document.getElementById('remainingCount')) {
+                document.getElementById('remainingCount').innerText = rem;
+            }
             if (rem === 0) {
                 document.getElementById('mainForm').classList.add('hidden');
                 document.getElementById('limitView').classList.remove('hidden');
@@ -265,24 +269,86 @@
             }, 1000);
         }
 
-        document.getElementById('regForm').addEventListener('submit', function(e) {
-            e.preventDefault();
+        function validateAndSubmit() {
+            // 1. فحص الحقول الفارغة والصعود لأول حقل ناقص
+            const fields = [
+                { id: 'fullName', name: 'الاسم الثلاثي لرب الأسرة' },
+                { id: 'natId', name: 'الرقم الوطني (11 رقماً)' },
+                { id: 'phone', name: 'رقم الهاتف (واتساب)' },
+                { id: 'governorate', name: 'المحافظة' },
+                { id: 'address', name: 'العنوان بالتفصيل' },
+                { id: 'txId', name: 'رقم عملية التحويل (شام كاش)' }
+            ];
+
+            for (let field of fields) {
+                const el = document.getElementById(field.id);
+                if (el && !el.value.trim()) {
+                    alert('تنبيه: حقل "' + field.name + '" فارغ! يرجى تعبئته أولاً.');
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.focus();
+                    return;
+                }
+            }
+
+            // 2. التحقق من الرقم الوطني (11 رقماً)
+            const natIdEl = document.getElementById('natId');
+            if (!/^\d{11}$/.test(natIdEl.value.trim())) {
+                alert('تنبيه: الرقم الوطني يجب أن يتكون من 11 رقماً باللغة الإنجليزية.');
+                natIdEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                natIdEl.focus();
+                return;
+            }
+
+            // 3. التحقق من رقم الهاتف (10 أرقام يبدأ بـ 09)
+            const phoneEl = document.getElementById('phone');
+            if (!/^09\d{8}$/.test(phoneEl.value.trim())) {
+                alert('تنبيه: يرجى إدخال رقم هاتف صحيح مكون من 10 أرقام يبدأ بـ 09.');
+                phoneEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                phoneEl.focus();
+                return;
+            }
+
+            // 4. منع أكواد شام كاش العشوائية والمكررة
+            const txEl = document.getElementById('txId');
+            const txVal = txEl.value.trim();
+            const isRepeated = /^(.)\1+$/.test(txVal);
+            const isSequential = "01234567890123456789 abcdefghijklmnopqrstuvwxyz".includes(txVal.toLowerCase());
+            const hasLettersAndNumbers = /^(?=.*[a-zA-Z])(?=.*[0-9])[a-zA-Z0-9]{8,12}$/.test(txVal);
+
+            if (!hasLettersAndNumbers || isRepeated || isSequential) {
+                alert('تنبيه: رقم عملية شام كاش غير صحيح! يرجى إدخال رقم العملية الحقيقي المكون من أرقام وأحرف إنجليزية معاً.');
+                txEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                txEl.focus();
+                return;
+            }
+
+            // 5. التحقق من رفع صورة الإشعار
+            const receiptEl = document.getElementById('receiptImg');
+            if (!receiptEl.files || receiptEl.files.length === 0) {
+                alert('تنبيه: يرجى إرفاق صورة إشعار التحويل (لقطة شاشة) لتأكيد الدفع.');
+                receiptEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                receiptEl.focus();
+                return;
+            }
+
+            // 6. إتمام التسجيل وعرض رسالة النجاح
             let data = JSON.parse(localStorage.getItem('warmth_data') || '{"count":0,"reset":0}');
             if (data.count === 0) data.reset = Date.now() + 86400000;
             data.count += 1;
             localStorage.setItem('warmth_data', JSON.stringify(data));
 
             document.getElementById('resName').innerText = document.getElementById('fullName').value;
-            document.getElementById('resId').innerText = document.getElementById('natId').value;
+            document.getElementById('resId').innerText = natIdEl.value;
             document.getElementById('resGov').innerText = document.getElementById('governorate').value;
             document.getElementById('resQty').innerText = 1 + wives + kids;
-            document.getElementById('resTx').innerText = document.getElementById('txId').value;
+            document.getElementById('resTx').innerText = txVal;
 
             document.getElementById('mainForm').classList.add('hidden');
             document.getElementById('successView').classList.remove('hidden');
-        });
+        }
 
         checkLimit();
     </script>
 </body>
-</html>  
+</html>
+
